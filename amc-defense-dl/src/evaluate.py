@@ -39,11 +39,13 @@ from src.train import load_bundle  # noqa: E402
 # --------------------------------------------------------------------------- #
 # Görsel stil (renk modele bağlıdır, sıraya değil -> tüm grafiklerde tutarlı)
 # --------------------------------------------------------------------------- #
-DISPLAY = {"cnn_bilstm_attn": "CNN-BiLSTM-Attention", "cnn1d": "1D-CNN", "rf": "Random Forest", "svm": "SVM"}
-ORDER = ["cnn_bilstm_attn", "cnn1d", "rf", "svm"]
-SERIES_COLORS = {"cnn_bilstm_attn": "#257de0", "cnn1d": "#f47230", "rf": "#00b894", "svm": "#f2a600"}
+DISPLAY = {"cnn_bilstm_attn": "CNN-BiLSTM-Attention", "cnn1d": "1D-CNN",
+           "cnn_bilstm_attn_aj": "CNN-BiLSTM-Attention (AJ)", "cnn1d_aj": "1D-CNN (AJ)", "rf": "Random Forest", "svm": "SVM"}
+ORDER = ["cnn_bilstm_attn", "cnn_bilstm_attn_aj", "cnn1d", "cnn1d_aj", "rf", "svm"]
+SERIES_COLORS = {"cnn_bilstm_attn": "#257de0", "cnn1d": "#f47230", "cnn_bilstm_attn_aj": "#0e3d7e",
+                 "cnn1d_aj": "#a8420f", "rf": "#00b894", "svm": "#f2a600"}
 EXTRA_COLORS = ["#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
-MARKERS = {"cnn_bilstm_attn": "o", "cnn1d": "s", "rf": "^", "svm": "D"}
+MARKERS = {"cnn_bilstm_attn": "o", "cnn1d": "s", "cnn_bilstm_attn_aj": "o", "cnn1d_aj": "s", "rf": "^", "svm": "D"}
 EXTRA_MARKERS = ["v", "P", "X", "*"]
 INK, INK2, GRID, AXIS, SURFACE = "#191919", "#666666", "#e7e7e7", "#c2c2c2", "#ffffff"
 SEQ_BLUE = ["#ffffff", "#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]

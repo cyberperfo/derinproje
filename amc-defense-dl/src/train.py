@@ -28,7 +28,8 @@ import torch.nn as nn
 
 from src.models import MODEL_REGISTRY, build_model, count_parameters, make_criterion
 from src.preprocessing import (
-    PROJECT_ROOT, DatasetBundle, IQNormalizer, make_dataloaders, prepare_dataset, set_seed, summarize,
+    PROJECT_ROOT, DatasetBundle, IQNormalizer, add_channel_args, channel_from_args, make_dataloaders,
+    prepare_dataset, set_seed, summarize,
 )
 from src.signal_generator import ChannelConfig
 
@@ -44,14 +45,12 @@ def add_data_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--data-path", type=str, default=None, help="RadioML .pkl veya sentetik .npz yolu")
     g.add_argument("--n-per-pair", type=int, default=500, help="Sentetik: (sınıf, SNR) başına örnek")
     g.add_argument("--normalization", choices=IQNormalizer.METHODS, default="power")
-    g.add_argument("--fading", choices=["none", "rayleigh", "rician"], default="rayleigh")
-    g.add_argument("--jammer", choices=["none", "tone", "noise"], default="none")
-    g.add_argument("--jsr-db", type=float, default=-10.0)
+    add_channel_args(g)
     g.add_argument("--seed", type=int, default=42)
 
 
 def data_config_from_args(args) -> Dict:
-    channel = ChannelConfig(fading=args.fading, jammer=args.jammer, jsr_db=args.jsr_db)
+    channel = channel_from_args(args)
     return {
         "source": args.source, "path": args.data_path, "n_per_pair": args.n_per_pair,
         "normalization": args.normalization, "seed": args.seed, "channel": asdict(channel),

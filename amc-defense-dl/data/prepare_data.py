@@ -23,8 +23,10 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np  # noqa: E402
 
-from src.preprocessing import DATA_DIR, load_radioml2016, save_npz  # noqa: E402
-from src.signal_generator import MODULATIONS, ChannelConfig, generate_dataset  # noqa: E402
+from src.preprocessing import (  # noqa: E402
+    DATA_DIR, _jammer_tag, add_channel_args, channel_from_args, load_radioml2016, save_npz,
+)
+from src.signal_generator import MODULATIONS, generate_dataset  # noqa: E402
 
 
 def _print_stats(X, y, snr, classes) -> None:
@@ -36,9 +38,10 @@ def _print_stats(X, y, snr, classes) -> None:
 
 
 def cmd_synthetic(args) -> None:
-    channel = ChannelConfig(fading=args.fading, jammer=args.jammer, jsr_db=args.jsr_db)
+    channel = channel_from_args(args)
     X, y, snr = generate_dataset(n_per_pair=args.n_per_pair, channel=channel, seed=args.seed)
-    out = Path(args.out) if args.out else DATA_DIR / f"synthetic_{args.fading}_{args.jammer}_n{args.n_per_pair}_s{args.seed}.npz"
+    out = Path(args.out) if args.out else \
+        DATA_DIR / f"synthetic_{channel.fading}_{_jammer_tag(channel)}_n{args.n_per_pair}_s{args.seed}.npz"
     save_npz(out, X, y, snr, MODULATIONS)
     _print_stats(X, y, snr, MODULATIONS)
     print(f"\nKaydedildi: {out}")
@@ -74,9 +77,7 @@ def main() -> None:
 
     s = sub.add_parser("synthetic", help="Sentetik I/Q veri seti üret")
     s.add_argument("--n-per-pair", type=int, default=200)
-    s.add_argument("--fading", choices=["none", "rayleigh", "rician"], default="rayleigh")
-    s.add_argument("--jammer", choices=["none", "tone", "noise"], default="none")
-    s.add_argument("--jsr-db", type=float, default=-10.0)
+    add_channel_args(s)
     s.add_argument("--seed", type=int, default=42)
     s.add_argument("--out", type=str, default=None)
     s.set_defaults(func=cmd_synthetic)

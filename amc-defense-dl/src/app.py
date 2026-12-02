@@ -93,7 +93,10 @@ jsr = sb.slider("JSR (dB)", -20.0, 10.0, -10.0, 1.0, disabled=jammer == "none")
 cfo = sb.slider("Maks. CFO (×10⁻³, normalize)", 0.0, 5.0, 1.0, 0.5)
 channel = ChannelConfig(fading=fading, jammer=jammer, jsr_db=jsr, max_cfo=cfo * 1e-3)
 
-if fading != train_ch.get("fading", fading) or jammer != "none":
+_tr_jam, _tr_lo = train_ch.get("jammer", "none"), train_ch.get("jsr_db", -10.0)
+_tr_hi = train_ch.get("jsr_db_max") if train_ch.get("jsr_db_max") is not None else _tr_lo
+jam_seen = jammer == "none" or (_tr_jam in (jammer, "mixed") and _tr_lo <= jsr <= _tr_hi)
+if fading != train_ch.get("fading", fading) or not jam_seen:
     sb.info("Bu kanal ayarı eğitimde görülmedi → genelleme (dağılım dışı) testi.")
 
 # --------------------------------------------------------------------------- #

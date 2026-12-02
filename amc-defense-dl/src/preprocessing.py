@@ -26,7 +26,7 @@ import torch
 from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader, Dataset
 
-from src.signal_generator import MODULATIONS, SNRS, ChannelConfig, generate_dataset
+from src.signal_generator import JAMMERS, MODULATIONS, SNRS, ChannelConfig, generate_dataset
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -96,6 +96,35 @@ def load_npz(path: Path | str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, List
         return d["X"].astype(np.float32), d["y"].astype(np.int64), d["snr"].astype(np.int16), [str(c) for c in d["classes"]]
 
 
+def _jammer_tag(ch: ChannelConfig) -> str:
+    """Önbellek dosya adı için karıştırıcı etiketi (farklı JSR/oran ayarları karışmasın)."""
+    if ch.jammer == "none":
+        return "none"
+    tag = f"{ch.jammer}_jsr{ch.jsr_db:g}"
+    if ch.jsr_db_max is not None:
+        tag += f"to{ch.jsr_db_max:g}"
+    if ch.jammer_prob < 1.0:
+        tag += f"_p{ch.jammer_prob:g}"
+    return tag
+
+
+def add_channel_args(p: argparse.ArgumentParser) -> None:
+    """Kanal / karıştırıcı komut satırı argümanları (preprocessing ve train ortak)."""
+    p.add_argument("--fading", choices=["none", "rayleigh", "rician"], default="rayleigh")
+    p.add_argument("--jammer", choices=list(JAMMERS), default="none",
+                   help="mixed: her örnek için rastgele ton veya dar bant gürültü")
+    p.add_argument("--jsr-db", type=float, default=-10.0, help="JSR (dB); --jsr-db-max ile alt sınır")
+    p.add_argument("--jsr-db-max", type=float, default=None, help="Verilirse JSR ~ U[jsr-db, jsr-db-max]")
+    p.add_argument("--jammer-prob", type=float, default=1.0, help="Karıştırılan örnek oranı (0-1)")
+
+
+def channel_from_args(args) -> ChannelConfig:
+    if not 0.0 <= args.jammer_prob <= 1.0:
+        raise ValueError("--jammer-prob 0 ile 1 arasında olmalı")
+    return ChannelConfig(fading=args.fading, jammer=args.jammer, jsr_db=args.jsr_db,
+                         jsr_db_max=args.jsr_db_max, jammer_prob=args.jammer_prob)
+
+
 def load_raw(source: str = "synthetic", path: Optional[Path | str] = None, n_per_pair: int = 200,
              seed: int = 2016, channel: Optional[ChannelConfig] = None,
              use_cache: bool = True) -> Tuple[np.ndarray, np.ndarray, np.ndarray, List[str]]:
@@ -112,7 +141,7 @@ def load_raw(source: str = "synthetic", path: Optional[Path | str] = None, n_per
 
     channel = channel or ChannelConfig()
     if path is None:
-        path = DATA_DIR / f"synthetic_{channel.fading}_{channel.jammer}_n{n_per_pair}_s{seed}.npz"
+        path = DATA_DIR / f"synthetic_{channel.fading}_{_jammer_tag(channel)}_n{n_per_pair}_s{seed}.npz"
     path = Path(path)
     if use_cache and path.exists():
         print(f"[veri] Önbellekten yükleniyor: {path}")
@@ -325,14 +354,12 @@ def main() -> None:
     p.add_argument("--path", type=str, default=None, help="RadioML .pkl veya sentetik .npz yolu")
     p.add_argument("--n-per-pair", type=int, default=200, help="Sentetik: (sınıf, SNR) başına örnek")
     p.add_argument("--normalization", choices=IQNormalizer.METHODS, default="power")
-    p.add_argument("--fading", choices=["none", "rayleigh", "rician"], default="rayleigh")
-    p.add_argument("--jammer", choices=["none", "tone", "noise"], default="none")
-    p.add_argument("--jsr-db", type=float, default=-10.0)
+    add_channel_args(p)
     p.add_argument("--seed", type=int, default=42)
     args = p.parse_args()
 
     set_seed(args.seed)
-    channel = ChannelConfig(fading=args.fading, jammer=args.jammer, jsr_db=args.jsr_db)
+    channel = channel_from_args(args)
     bundle = prepare_dataset(args.source, args.path, n_per_pair=args.n_per_pair,
                              normalization=args.normalization, seed=args.seed, channel=channel)
     print()

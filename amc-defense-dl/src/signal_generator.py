@@ -11,7 +11,9 @@ Sinyal zinciri:
     -> rastgele zamanlama kayması -> kanal:
         * Rayleigh / Rician düz sönümleme (Clarke sum-of-sinusoids, Doppler'li)
         * taşıyıcı frekans kayması (CFO) + rastgele faz kayması
-        * (opsiyonel) karıştırıcı: ton veya dar bant gürültü, JSR ile
+        * (opsiyonel) karıştırıcı: ton, dar bant gürültü veya karışık (örnek başına
+          rastgele tip); sabit ya da örnek başına rastgele JSR; yalnız örneklerin bir
+          kısmına uygulanabilir (jammer_prob)
         * AWGN (ortalama sinyal gücüne göre SNR)
 
 Notlar:
@@ -103,6 +105,8 @@ CONSTELLATIONS: Dict[str, np.ndarray] = {
 _RRC = rrc_taps()
 _GAUSS = gaussian_taps()
 _MSG_LP = butter(4, 0.06)  # analog mesaj için alçak geçiren filtre (b, a)
+_JAM_LP = butter(4, 0.1)   # dar bant gürültü karıştırıcı filtresi (b, a)
+JAMMERS: Tuple[str, ...] = ("none", "tone", "noise", "mixed")
 
 
 def _rms(x: np.ndarray) -> np.ndarray:
@@ -211,9 +215,11 @@ class ChannelConfig:
     n_paths: int = 16             # Clarke modelindeki saçıcı sayısı
     max_cfo: float = 1e-3         # maksimum normalize taşıyıcı frekans kayması
     random_phase: bool = True     # rastgele başlangıç fazı
-    jammer: str = "none"          # "none" | "tone" | "noise" (dar bant)
-    jsr_db: float = -10.0         # karıştırıcı / sinyal güç oranı (dB)
+    jammer: str = "none"          # "none" | "tone" | "noise" (dar bant) | "mixed" (örnek başına ton/gürültü)
+    jsr_db: float = -10.0         # karıştırıcı / sinyal güç oranı (dB); jsr_db_max verilirse alt sınır
     silence_prob: float = 0.15    # analog sınıflarda sessiz kesit olasılığı
+    jsr_db_max: Optional[float] = None  # verilirse örnek başına JSR ~ U[jsr_db, jsr_db_max]
+    jammer_prob: float = 1.0      # karıştırıcının etkin olduğu örnek oranı (karışık eğitim için)
 
 
 def _fading_gain(batch: int, length: int, cfg: ChannelConfig, rng: np.random.Generator) -> np.ndarray:
@@ -231,19 +237,40 @@ def _fading_gain(batch: int, length: int, cfg: ChannelConfig, rng: np.random.Gen
     return h
 
 
-def _jammer(batch: int, length: int, cfg: ChannelConfig, rng: np.random.Generator) -> np.ndarray:
+def _tone_jammer(batch: int, length: int, fj: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     t = np.arange(length)[None, :]
-    pj = 10.0 ** (cfg.jsr_db / 10.0)
+    return np.exp(1j * (_TWO_PI * fj * t + rng.uniform(0.0, _TWO_PI, size=(batch, 1))))
+
+
+def _noise_jammer(batch: int, length: int, fj: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    t = np.arange(length)[None, :]
+    w = rng.standard_normal((batch, length)) + 1j * rng.standard_normal((batch, length))
+    w = lfilter(_JAM_LP[0], _JAM_LP[1], w, axis=1)
+    return (w / _rms(w)) * np.exp(1j * _TWO_PI * fj * t)
+
+
+def _jammer(batch: int, length: int, cfg: ChannelConfig, rng: np.random.Generator) -> np.ndarray:
+    """Karıştırıcı sinyali (B, L). Sabit yapılandırmalarda (jsr_db_max=None, jammer_prob=1)
+    rastgele sayı tüketim sırası eski sürümle aynıdır -> eski sonuçlar birebir tekrar üretilir."""
+    if cfg.jammer not in JAMMERS or cfg.jammer == "none":
+        raise ValueError(f"Bilinmeyen karıştırıcı tipi: {cfg.jammer!r}. Geçerli: {JAMMERS[1:]}")
+    if cfg.jsr_db_max is None:
+        jsr = np.full((batch, 1), cfg.jsr_db)
+    else:
+        if cfg.jsr_db_max < cfg.jsr_db:
+            raise ValueError("jsr_db_max, jsr_db'den küçük olamaz")
+        jsr = rng.uniform(cfg.jsr_db, cfg.jsr_db_max, size=(batch, 1))  # örnek başına rastgele JSR
+    pj = 10.0 ** (jsr / 10.0)
     fj = rng.uniform(-0.25, 0.25, size=(batch, 1))
     if cfg.jammer == "tone":
-        j = np.exp(1j * (_TWO_PI * fj * t + rng.uniform(0.0, _TWO_PI, size=(batch, 1))))
+        j = _tone_jammer(batch, length, fj, rng)
     elif cfg.jammer == "noise":
-        b, a = butter(4, 0.1)
-        w = rng.standard_normal((batch, length)) + 1j * rng.standard_normal((batch, length))
-        w = lfilter(b, a, w, axis=1)
-        j = (w / _rms(w)) * np.exp(1j * _TWO_PI * fj * t)
-    else:
-        raise ValueError(f"Bilinmeyen karıştırıcı tipi: {cfg.jammer!r}")
+        j = _noise_jammer(batch, length, fj, rng)
+    else:  # "mixed": her örnek için ton veya dar bant gürültü (eşit olasılık)
+        is_tone = rng.random((batch, 1)) < 0.5
+        j = np.where(is_tone, _tone_jammer(batch, length, fj, rng), _noise_jammer(batch, length, fj, rng))
+    if cfg.jammer_prob < 1.0:  # örneklerin yalnız bir kısmı karıştırılır
+        pj = pj * (rng.random((batch, 1)) < cfg.jammer_prob)
     return np.sqrt(pj) * j
 
 

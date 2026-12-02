@@ -62,3 +62,43 @@ def test_power_normalizer_and_torch_dataset():
     x0, y0, s0 = ds[0]
     assert tuple(x0.shape) == (2, 128)
     assert float((x0 ** 2).sum(0).mean()) == pytest.approx(1.0, rel=1e-4)  # döndürme gücü korur
+
+
+def _jammer_power(cfg, n=4000, seed=5):
+    """Sıfır sinyal + gürültüsüz kanal -> çıkış yalnız karıştırıcıdır; örnek başına güç."""
+    out = apply_channel(np.zeros((n, 128), dtype=np.complex128), np.inf, cfg, np.random.default_rng(seed))
+    return np.mean(np.abs(out) ** 2, axis=1)
+
+
+@pytest.mark.parametrize("jammer", ["tone", "noise", "mixed"])
+def test_fixed_jsr_power(jammer):
+    p = _jammer_power(ChannelConfig(fading="none", jammer=jammer, jsr_db=0.0), n=500)
+    np.testing.assert_allclose(p, 1.0, rtol=1e-6)  # JSR 0 dB -> birim güç (her örnek)
+
+
+def test_random_jsr_range_and_jammer_prob():
+    p = _jammer_power(ChannelConfig(fading="none", jammer="mixed", jsr_db=-10.0, jsr_db_max=5.0))
+    jsr = 10 * np.log10(p)
+    assert jsr.min() >= -10.0 - 1e-6 and jsr.max() <= 5.0 + 1e-6
+    assert jsr.std() > 3.0  # gerçekten rastgele (U[-10, 5] için std ~ 4.3)
+
+    p = _jammer_power(ChannelConfig(fading="none", jammer="mixed", jsr_db=0.0, jammer_prob=0.5))
+    off = p < 1e-12
+    assert off.mean() == pytest.approx(0.5, abs=0.04)
+    np.testing.assert_allclose(p[~off], 1.0, rtol=1e-6)
+
+
+def test_mixed_jammer_has_both_types():
+    """Ton karıştırıcının genliği sabittir (|j| = 1); gürültü karıştırıcınınki değişir."""
+    cfg = ChannelConfig(fading="none", jammer="mixed", jsr_db=0.0)
+    out = apply_channel(np.zeros((400, 128), dtype=np.complex128), np.inf, cfg, np.random.default_rng(6))
+    is_tone = np.abs(out).std(axis=1) < 1e-6
+    assert 0.35 < is_tone.mean() < 0.65
+
+
+def test_bad_jammer_config_raises():
+    sig = np.zeros((4, 128), dtype=np.complex128)
+    with pytest.raises(ValueError):
+        apply_channel(sig, 0, ChannelConfig(jammer="sweep"), np.random.default_rng(0))
+    with pytest.raises(ValueError):
+        apply_channel(sig, 0, ChannelConfig(jammer="tone", jsr_db=5.0, jsr_db_max=0.0), np.random.default_rng(0))

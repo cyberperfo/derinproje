@@ -1,11 +1,14 @@
 """
-Dayanıklılık (genelleme) testi — yeniden eğitim YOK.
+Dayanıklılık (genelleme) testi.
 
-Eğitilmiş derin modeller, eğitimde hiç görmedikleri kanal koşullarında yeni üretilmiş
-(farklı seed'li) test verisiyle değerlendirilir:
-    * eğitim koşulu (referans), sönümlemesiz AWGN, Rician
-    * ton / dar bant gürültü karıştırıcı (farklı JSR)
+Eğitilmiş derin modeller farklı kanal koşullarında yeni üretilmiş (farklı seed'li)
+test verisiyle değerlendirilir:
+    * temiz eğitim koşulu (referans), sönümlemesiz AWGN, Rician
+    * ton / dar bant gürültü karıştırıcı (farklı JSR; +10 dB karıştırıcıyla eğitim aralığının dışında)
     * 5x taşıyıcı frekans kayması (CFO), 5x Doppler (hızlı sönümleme)
+
+outputs/checkpoints/ içinde karıştırıcıyla eğitilmiş modeller (…_aj.pt) varsa onlar da
+değerlendirilir ve tabloda kendi temel modelleriyle farkları verilir.
 
 Çıktı : outputs/figures/robustness_bar.png    Senaryo başına SNR ≥ 0 dB doğruluğu
         outputs/figures/robustness_snr.png    Senaryo başına SNR-doğruluk eğrileri
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import textwrap
 from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -34,10 +38,17 @@ from src.signal_generator import ChannelConfig, generate_dataset
 plt = ev.plt
 
 
+def clean_base(channel: Dict) -> ChannelConfig:
+    """Eğitim kanalından karıştırıcı ayarlarını atar: referans senaryo her zaman karıştırıcısızdır
+    (karıştırıcıyla eğitilmiş modeller de aynı temiz referansa göre karşılaştırılır)."""
+    return replace(ChannelConfig(**channel), jammer="none", jsr_db=-10.0, jsr_db_max=None, jammer_prob=1.0)
+
+
 def scenarios(base: ChannelConfig) -> List[Tuple[str, str, ChannelConfig]]:
-    """(anahtar, görünen ad, kanal). İlk senaryo eğitim koşuludur (referans)."""
+    """(anahtar, görünen ad, kanal). İlk senaryo temiz eğitim koşuludur (referans).
+    Senaryo seed'i sıraya bağlıdır; yeni senaryolar listenin SONUNA eklenir -> eski sayılar değişmez."""
     return [
-        ("train", "Eğitim koşulu", base),
+        ("train", "Eğitim koşulu (karıştırıcısız)", base),
         ("awgn", "Yalnız AWGN (sönümlemesiz)", replace(base, fading="none")),
         ("rician", "Rician (K = 4 dB)", replace(base, fading="rician")),
         ("tone_m10", "Ton karıştırıcı, JSR −10 dB", replace(base, jammer="tone", jsr_db=-10.0)),
@@ -45,6 +56,10 @@ def scenarios(base: ChannelConfig) -> List[Tuple[str, str, ChannelConfig]]:
         ("noise_m5", "Dar bant gürültü karıştırıcı, JSR −5 dB", replace(base, jammer="noise", jsr_db=-5.0)),
         ("cfo5", "5× frekans kayması (CFO)", replace(base, max_cfo=base.max_cfo * 5)),
         ("doppler5", "5× Doppler (hızlı sönümleme)", replace(base, max_doppler=base.max_doppler * 5)),
+        ("noise_0", "Dar bant gürültü karıştırıcı, JSR 0 dB", replace(base, jammer="noise", jsr_db=0.0)),
+        ("tone_10", "Ton karıştırıcı, JSR +10 dB (eğitim aralığı dışı)", replace(base, jammer="tone", jsr_db=10.0)),
+        ("noise_10", "Gürültü karıştırıcı, JSR +10 dB (eğitim aralığı dışı)",
+         replace(base, jammer="noise", jsr_db=10.0)),
     ]
 
 
@@ -67,7 +82,7 @@ def run(ckpt_paths: List[Path], n_per_pair: int, seed: int, device: torch.device
         raise SystemExit("outputs/checkpoints/*.pt bulunamadı. Önce src.train çalıştırın.")
     if any(m[4].get("source") != "synthetic" for m in models):
         print("UYARI: RadioML ile eğitilmiş model sentetik kanal senaryolarında test ediliyor.")
-    base = ChannelConfig(**models[0][4]["channel"])
+    base = clean_base(models[0][4]["channel"])
 
     results: Dict[str, Dict] = {}
     scen = scenarios(base)
@@ -120,7 +135,7 @@ def plot_snr(results: Dict, models: List, path: Path) -> None:
             per = results[k]["models"][mk]["per_snr"]
             s = sorted(per)
             ax.plot(s, [per[v] * 100 for v in s], color=c, marker=m, ms=3, lw=1.6, label=ml)
-        ax.set_title(results[k]["label"], fontsize=9)
+        ax.set_title(textwrap.fill(results[k]["label"], 34), fontsize=9)  # uzun başlıklar komşuya taşmasın
         ax.set_ylim(0, 100)
     for ax in axes[len(keys):]:
         ax.set_visible(False)
@@ -135,23 +150,37 @@ def plot_snr(results: Dict, models: List, path: Path) -> None:
     plt.close(fig)
 
 
+def diff_pairs(models: List) -> List[Tuple[str, str, str]]:
+    """Fark sütunları: (a, b, başlık) -> a − b.
+    Karıştırıcıyla eğitilmiş (…_aj) modeller kendi temel modelleriyle karşılaştırılır;
+    böyle bir çift yoksa ilk iki model karşılaştırılır."""
+    keys = {mk: ml for mk, ml in models}
+    pairs = [(mk, mk[:-3], f"AJ − temel ({keys[mk[:-3]]})") for mk, _ in models
+             if mk.endswith("_aj") and mk[:-3] in keys]
+    if not pairs and len(models) > 1:
+        pairs = [(models[0][0], models[1][0], f"{models[0][1]} − {models[1][1]}")]
+    return pairs
+
+
 def write_md(results: Dict, models: List, path: Path) -> None:
     keys = list(results)
     ref = keys[0]
-    head = "| Senaryo | " + " | ".join(f"{ml} (SNR≥0)" for _, ml in models) + " | Fark (" + \
-           (f"{models[0][1]} − {models[1][1]}" if len(models) > 1 else "—") + ") |"
-    L = ["# Dayanıklılık testi (yeniden eğitim yok)", "",
-         "Doğruluk, SNR ≥ 0 dB örnekleri üzerinden; parantez içi eğitim koşuluna göre değişim (puan).", "",
-         head, "|---|" + "---:|" * (len(models) + 1)]
+    pairs = diff_pairs(models)
+    head = "| Senaryo | " + " | ".join(f"{ml} (SNR≥0)" for _, ml in models) + "".join(
+        f" | Fark: {t}" for _, _, t in pairs) + " |"
+    L = ["# Dayanıklılık testi", "",
+         "Doğruluk, SNR ≥ 0 dB örnekleri üzerinden; parantez içi temiz eğitim koşuluna göre değişim (puan).",
+         "(AJ) = karıştırıcıyla eğitilmiş model (anti-jamming); diğerleri karıştırıcısız eğitildi.", "",
+         head, "|---|" + "---:|" * (len(models) + len(pairs))]
     for k in keys:
         cells = []
         for mk, _ in models:
             v = results[k]["models"][mk]["acc_snr_ge0"] * 100
             d = v - results[ref]["models"][mk]["acc_snr_ge0"] * 100
             cells.append(f"%{v:.1f}" + ("" if k == ref else f" ({d:+.1f})"))
-        diff = "—" if len(models) < 2 else \
-            f"{(results[k]['models'][models[0][0]]['acc_snr_ge0'] - results[k]['models'][models[1][0]]['acc_snr_ge0']) * 100:+.1f}"
-        L.append(f"| {results[k]['label']} | " + " | ".join(cells) + f" | {diff} |")
+        for a, b, _ in pairs:
+            cells.append(f"{(results[k]['models'][a]['acc_snr_ge0'] - results[k]['models'][b]['acc_snr_ge0']) * 100:+.1f}")
+        L.append(f"| {results[k]['label']} | " + " | ".join(cells) + " |")
     path.write_text("\n".join(L) + "\n", encoding="utf-8")
 
 

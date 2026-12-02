@@ -23,7 +23,8 @@ from src.preprocessing import PROJECT_ROOT, IQNormalizer
 from src.signal_generator import FRAME_LEN, ChannelConfig, generate_signals
 
 CHECKPOINT_DIR = PROJECT_ROOT / "outputs" / "checkpoints"
-DISPLAY = {"cnn_bilstm_attn": "CNN-BiLSTM-Attention", "cnn1d": "1D-CNN"}
+DISPLAY = {"cnn_bilstm_attn": "CNN-BiLSTM-Attention", "cnn1d": "1D-CNN",
+           "cnn_bilstm_attn_aj": "CNN-BiLSTM-Attention (AJ)", "cnn1d_aj": "1D-CNN (AJ)"}
 
 
 @dataclass
@@ -58,7 +59,7 @@ def load_model(path: Path | str, device: Optional[torch.device] = None) -> Loade
     model.load_state_dict(ckpt["model_state"])
     model.to(device).eval()
     meta = {k: ckpt.get(k) for k in ("model_name", "n_params", "test_acc", "best_epoch", "data_config")}
-    return LoadedModel(path.stem, DISPLAY.get(ckpt["model_name"], path.stem), model,
+    return LoadedModel(path.stem, DISPLAY.get(path.stem, DISPLAY.get(ckpt["model_name"], path.stem)), model,
                        IQNormalizer.from_state_dict(ckpt["normalizer"]), list(ckpt["classes"]), device, meta)
 
 

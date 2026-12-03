@@ -180,6 +180,19 @@ pip install -r requirements.txt
 | RadioML 2016.10a | 220.000 örnek, 11 sınıf, 20 SNR seviyesi (-20…+18 dB), örnek başına 2×128 I/Q |
 | Sentetik | Aynı format; RRC/Gauss darbe şekillendirme, Rayleigh/Rician sönümleme, CFO, faz, opsiyonel ton/gürültü karıştırıcı, AWGN |
 
+**Neden sentetik veri?** RadioML 2016.10a'da kanal koşulları sabittir ve karıştırıcı (jamming) içermez. Bu projenin ana sorusu karıştırmaya dayanıklılık olduğu için kanal zincirinin (sönümleme tipi, Doppler, CFO, karıştırıcı tipi ve JSR) tam kontrol edilebilmesi gerekiyordu. Sentetik veri RadioML ile aynı biçimdedir (11 sınıf, 20 SNR, 2×128 I/Q). Ayrıca kod gerçek RadioML arşivini de okuyabilir (aşağıdaki komut).
+
+**Veri analizi ve ön işleme:**
+
+- **Sınıf dağılımı:** Tamamen dengelidir: her (sınıf, SNR) çifti için 500 örnek, toplam 110.000 örnek.
+- **Gerçekçilik:** Analog sınıflarda (AM-DSB, AM-SSB, WBFM) RadioML'deki sessiz ses kesitleri de taklit edilir. Bu, hata analizindeki AM-DSB ↔ WBFM karışıklığının kaynağıdır.
+- **Ayrım:** %70 / %15 / %15 (eğitim / doğrulama / test), (sınıf × SNR) çiftine göre tabakalı. Böylece her SNR'de her sınıf, her kümede eşit temsil edilir. Test kümesi 16.501 örnektir.
+- **Normalizasyon:** Her çerçeve birim ortalama güce ölçeklenir. Bu, alıcıdaki otomatik kazanç kontrolüne (AGC) karşılık gelir. Normalizasyon çerçeve başına yapıldığı ve eğitim istatistiği kullanmadığı için veri sızıntısı oluşmaz. `zscore` seçeneği de yalnız eğitim kümesinden hesaplanır.
+- **Girdi öznitelikleri:** Ham I ve Q'ya genlik ve ardışık örnekler arası faz farkı kanalları eklenir (4×128). Faz farkı anlık frekansa karşılık gelir ve sabit faz kaymasından etkilenmez.
+- **Veri artırma:** Eğitimde rastgele faz döndürme uygulanır. Modülasyon türü faz dönmesine karşı değişmez olduğu için etiket korunur.
+- **Temizleme:** Veri üretildiği için eksik veya bozuk örnek yoktur. Gürültü, problemin parçası olduğundan bilerek korunur; ayrı bir gürültü giderme adımı uygulanmaz.
+- **Tekrar üretilebilirlik:** Tüm üretim tek bir seed (42) ile yapılır; aynı seed bit bit aynı veriyi üretir.
+
 ```bash
 # Sentetik veri (indirme gerekmez)
 python data/prepare_data.py synthetic --n-per-pair 500
@@ -288,4 +301,4 @@ amc-defense-dl/
 
 [15] O. F. Abd-Elaziz, M. Abdalla, and R. A. Elsayed, "Deep learning-based automatic modulation classification using robust CNN architecture for cognitive radio networks," *Sensors*, vol. 23, no. 23, Art. no. 9467, 2023.
 
-[16] Zheng vd., "Recent advances in automatic modulation classification technology: methods, results, and prospects," 2025. *[Dergi adı ve yazar sırası doğrulanacak]*
+[16] Q. Zheng vd., "Recent advances in automatic modulation classification technology: methods, results, and prospects," *Int. J. Intell. Syst.*, vol. 2025, Art. no. 4067323, 2025, doi: 10.1155/int/4067323.

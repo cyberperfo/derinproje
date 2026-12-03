@@ -12,6 +12,83 @@ altında I/Q tabanlı RF sinyallerinin modülasyon türünü (11 sınıf) tespit
 
 Ayrıntılar için [Sonuçlar](#sonuçlar) bölümüne bakın.
 
+## Problem ve Önemi
+
+Otomatik modülasyon sınıflandırması (AMC), alınan bir radyo sinyalinin modülasyon türünü (BPSK, QAM16, WBFM...) önceden bilgi olmadan tespit etmektir. Elektronik harpte tehdit yayınlarını tanımlamak ve karıştırma stratejisi seçmek, bilişsel radyoda ise boş spektrumu ve birincil kullanıcıları tespit etmek için ilk adımdır. Zorluk, sinyalin düşük SNR, sönümleme, frekans kayması ve kasıtlı karıştırma altında gözlenmesidir [2], [16].
+
+## Literatür
+
+### Klasik (öznitelik tabanlı) yöntemler
+
+- **Olabilirlik tabanlı yöntemler** teorik olarak optimaldir, ancak kanal parametrelerinin bilinmesini gerektirir ve hesaplama maliyetleri yüksektir [2].
+- **Kümülant tabanlı yöntemler:** Swami ve Sadler [1], yüksek mertebeden kümülantlarla hiyerarşik bir sınıflandırıcı önerdi. Bu yöntem, bu projedeki RF/SVM baseline'ının dayanağıdır. Like vd. [3] farklı mertebeden döngüsel kümülantları hiyerarşik olarak kullanarak sınıflandırmayı düz sönümlemeli kanala genişletti. Kümülantların DNN ile sınıflandırıldığı çalışmalar da vardır [4].
+- **Güçlü/zayıf yön:** Hızlı ve yorumlanabilirler. Dgani ve Cohen [5], basit bir kümülant sınıflandırıcısının çok düşük hesaplama maliyetiyle karmaşık derin modellere rakip olabildiğini raporladı. Öte yandan öznitelikler elle tasarlanır ve düşük SNR'de derin modellerin gerisinde kalırlar [6].
+
+### Derin öğrenme yöntemleri
+
+- **CNN:** O'Shea vd. [6], ham I/Q verisiyle eğitilen bir CNN'in kümülant tabanlı yöntemleri, özellikle düşük SNR'de, geçtiğini gösterdi ve RadioML 2016.10a veri setini yayımladı. Bu projedeki 1D-CNN baseline'ı bu çalışmanın karşılığıdır. ResNet [9] ve dilated conv + SE bloklu CNN'ler [10], RadioML 2018.01A'da yüksek SNR'de %98'in üzerine çıkar.
+- **CNN + RNN (hibrit):** West ve O'Shea [7], CNN ile LSTM'i birleştiren CLDNN'i önerdi. Rajendran vd. [8], genlik/faz girdili LSTM'in zamansal yapıyı iyi yakaladığını gösterdi. Bu projede de genlik/faz kanalları girdiye eklenir. Güncel çalışmalarda CNN-BiLSTM-DNN [11] RadioML 2016.10a/10b'de %62,7–64,8, ICRNNA (CNN + BiLSTM + dikkat, 0,79 M parametre) [12] %63,2 ortalama doğruluk raporluyor.
+- **Dikkat mekanizması ve Transformer:** ConvLSTM-Transformer [13] yüksek SNR'de %93,5'e ulaşıyor. CCLDNN [14], dikkat mekanizmasının düşük SNR'de performansı artırdığını ve RadioML 2016.10a'da 0–18 dB aralığında %80'in üzerinde ortalama doğruluk raporluyor.
+
+### Karşılaştırma
+
+| Çalışma | Yöntem | Veri seti | Raporlanan doğruluk | Güçlü / zayıf yön |
+|---|---|---|---|---|
+| Swami & Sadler [1] | Kümülant + hiyerarşik karar | Simülasyon | — (teorik analiz) | Hafif, yorumlanabilir / düşük SNR'de zayıf |
+| O'Shea vd. [6] | CNN (ham I/Q) | RadioML 2016.10a | yüksek SNR'de ~%75 | Öznitelik tasarımı gerektirmez / zamansal bağlamı sınırlı |
+| West & O'Shea [7] | CLDNN (CNN + LSTM) | RadioML 2016 | CNN'den daha yüksek | Yerel + zamansal öznitelik / daha fazla parametre |
+| O'Shea vd. [9] | ResNet | RadioML 2018.01A | yüksek SNR'de ~%95+ | Derin ve güçlü / büyük model, uzun çerçeve (1024) |
+| Harper vd. [10] | Dilated CNN + SE | RadioML 2018.01A | tepe %98,9, genel %63,7 | Durum-tekniği / genel doğruluk sınırlı |
+| Zhang vd. [11] | CNN-BiLSTM-DNN | RadioML 2016.10a/10b | ortalama %62,7–64,8 | Düşük SNR'de iyi / gürültü giderme ön işlemine bağlı |
+| El-Haryqy vd. [12] | CNN + BiLSTM + dikkat | RadioML 2016.10a | ortalama %63,2 | 0,79 M parametre, verimli / mutlak doğruluk sınırlı |
+| Elkhatib vd. [13] | ConvLSTM-Transformer | RadioML | yüksek SNR'de %93,5 | Gürültü giderme gerektirmez / karmaşık mimari |
+
+> Sayılar farklı veri setleri, SNR aralıkları ve veri ayrımlarıyla elde edildiği için doğrudan kıyaslanamaz [10]. Bu projenin sonuçları da sentetik veriye aittir.
+
+### Açık sorunlar
+
+- **Düşük SNR:** 0 dB altında doğruluk genellikle %50'nin altına düşüyor [15].
+- **QAM16 ↔ QAM64 karışıklığı:** İki sınıf aynı aileden olduğu için sıkça karıştırılıyor [15]. Bu projede de en büyük hata kaynağı bu (bkz. [Hata analizi](#hata-analizi)).
+- **Genelleme ve dayanıklılık:** Modellerin eğitimde görmedikleri kanal koşullarına genellemesi hâlâ çözülmemiş bir sorun [16].
+- **Karıştırma:** İncelenen çalışmaların neredeyse tamamı yalnızca AWGN ve sönümleme altında test ediliyor; kasıtlı karıştırma (jamming) altındaki davranış nadiren ölçülüyor.
+
+## Yöntem Seçimi ve Gerekçe
+
+**Neden derin öğrenme?** Literatür [6] ve bu projedeki RF/SVM deneyleri, elle tasarlanmış özniteliklerin düşük SNR'de hızla bozulduğunu gösteriyor. Ham I/Q'dan öğrenen modeller bu aralıkta 20 puana kadar daha iyi.
+
+**Neden CNN + BiLSTM + Self-Attention?** I/Q verisi bir **zaman serisidir** ve modülasyon iki ölçekte iz bırakır:
+
+1. **Yerel ölçek (birkaç örnek):** Faz atlamaları, genlik seviyeleri ve darbe şekli. **1D-CNN** bu kısa desenleri kaydırmaya duyarsız şekilde yakalar [6].
+2. **Sembol dizisi ölçeği (tüm çerçeve):** FSK'deki frekans geçişleri ve analog modülasyonlardaki yavaş zarf değişimi. **BiLSTM** çerçeveyi iki yönden okuyarak bu uzun bağımlılıkları modeller [7], [8].
+3. **Odak:** Sönümleme veya karıştırma altında çerçevenin bazı bölümleri daha bilgilendiricidir. **Self-attention** ve attention pooling bu bölümlere ağırlık verir [12], [14]. Ayrıca demoda modelin nereye baktığını gösterir (yorumlanabilirlik).
+
+Bu yapı literatürde en iyi sonuçları veren hibrit aileyle [11], [12] aynı yaklaşımdır. **1D-CNN baseline'ı** ise [6]'nın karşılığıdır ve BiLSTM ile dikkat katmanının gerçekten katkı sağlayıp sağlamadığını ölçmek (ablasyon) için kullanılmıştır.
+
+**Bu projenin katkısı:** Literatürde az çalışılmış **karıştırma (jamming) dayanıklılığının** ölçülmesi, ardından karıştırıcıyla eğitimin (anti-jamming) etkisinin iki mimaride karşılaştırılması.
+
+### Mimari ve hiperparametreler
+
+| | CNN-BiLSTM-Attention (ana model) | 1D-CNN (baseline) |
+|---|---|---|
+| Girdi | 4×128: I, Q, genlik, faz | 4×128: I, Q, genlik, faz |
+| Gövde | Conv(64, k7) → Conv(64, k5) → MaxPool → Conv(128, k3), her biri BN + ReLU | 4 × [Conv (64, 64, 128, 128 kanal; k = 7, 5, 3, 3) + BN + ReLU + MaxPool] |
+| Ardışık katman | 2 katmanlı BiLSTM (128/yön, dropout 0,3) → 4 kafalı self-attention + artık bağlantı + LayerNorm → attention pooling | Global ortalama havuzlama (zamansal modelleme yok) |
+| Sınıflandırıcı | FC 256→128, GELU, Dropout 0,5 → FC 128→11 | FC 128→128, ReLU, Dropout 0,5 → FC 128→11 |
+| Parametre | 1.037.835 | 114.699 |
+
+| Hiperparametre | Değer |
+|---|---|
+| Kayıp fonksiyonu | Cross-entropy, label smoothing 0,05 |
+| Optimizasyon | AdamW, lr 1e-3, weight decay 1e-2 |
+| Öğrenme oranı planı | Cosine annealing (lr → lr × 0,01) |
+| Batch / epoch | 256 / en fazla 60 |
+| Erken durdurma | val_loss 10 epoch iyileşmezse; en iyi ağırlıklar geri yüklenir |
+| Gradyan kırpma | 5,0 |
+| Veri artırma | Rastgele faz döndürme (eğitim kümesinde) |
+| Karma hassasiyet | AMP (GPU'da) |
+| Tohum | 42 |
+| Donanım | Google Colab, NVIDIA T4 |
+
 ## Sonuçlar
 
 Tüm sonuçlar sentetik veriyle (11 sınıf × 20 SNR × 500 örnek, Rayleigh sönümleme, CFO) Colab T4 GPU'da elde edildi. Veri %70/%15/%15 oranında (sınıf × SNR) tabakalı olarak ayrıldı; test kümesinde 16.501 örnek var. "SNR ≥ 0 dB" sütunu, 0…18 dB aralığındaki örneklerin ortalama doğruluğudur.
@@ -178,3 +255,37 @@ amc-defense-dl/
 ├── notebooks/  presentation/  outputs/  tests/
 └── requirements.txt
 ```
+
+## Kaynakça
+
+[1] A. Swami and B. M. Sadler, "Hierarchical digital modulation classification using cumulants," *IEEE Trans. Commun.*, vol. 48, no. 3, pp. 416–429, 2000.
+
+[2] O. A. Dobre, A. Abdi, Y. Bar-Ness, and W. Su, "Survey of automatic modulation classification techniques: classical approaches and new trends," *IET Commun.*, vol. 1, no. 2, pp. 137–156, 2007.
+
+[3] E. Like, V. D. Chakravarthy, P. Ratazzi, and Z. Wu, "Signal classification in fading channels using cyclic spectral analysis," *EURASIP J. Wireless Commun. Netw.*, vol. 2009, Art. no. 879812, 2009, doi: 10.1155/2009/879812.
+
+[4] W. Xie vd., "Deep learning in digital modulation recognition using high order cumulants," *IEEE Access*, vol. 7, 2019, doi: 10.1109/ACCESS.2019.2916833.
+
+[5] B. Dgani and I. Cohen, "Efficient cumulant-based automatic modulation classification using machine learning," *Sensors*, vol. 24, no. 2, Art. no. 701, 2024.
+
+[6] T. J. O'Shea, J. Corgan, and T. C. Clancy, "Convolutional radio modulation recognition networks," in *Proc. Int. Conf. Eng. Appl. Neural Netw. (EANN)*, 2016, pp. 213–226.
+
+[7] N. E. West and T. O'Shea, "Deep architectures for modulation recognition," in *Proc. IEEE DySPAN*, 2017.
+
+[8] S. Rajendran, W. Meert, D. Giustiniano, V. Lenders, and S. Pollin, "Deep learning models for wireless signal classification with distributed low-cost spectrum sensors," *IEEE Trans. Cogn. Commun. Netw.*, vol. 4, no. 3, pp. 433–445, 2018.
+
+[9] T. J. O'Shea, T. Roy, and T. C. Clancy, "Over-the-air deep learning based radio signal classification," *IEEE J. Sel. Topics Signal Process.*, vol. 12, no. 1, pp. 168–179, 2018.
+
+[10] C. A. Harper, M. A. Thornton, and E. C. Larson, "Automatic modulation classification with deep neural networks," *Electronics*, vol. 12, no. 18, Art. no. 3962, 2023.
+
+[11] X. Zhang, Z. Luo, and W. Xiao, "CNN-BiLSTM-DNN-based modulation recognition algorithm at low SNR," *Applied Sciences*, vol. 14, no. 13, Art. no. 5879, 2024.
+
+[12] N. El-Haryqy vd., "Improved automatic modulation recognition using deep learning with additive attention," *Results in Engineering*, 2025, doi: 10.1016/j.rineng.2025.104783.
+
+[13] Z. Elkhatib, F. Kamalov, S. Moussa, A. Ben Mnaouer, M. C. E. Yagoub, and H. Yanikomeroglu, "Radio modulation classification optimization using combinatorial deep learning technique," *IEEE Access*, vol. 12, 2024, doi: 10.1109/ACCESS.2024.3357628.
+
+[14] Z. He and X. Zeng, "Research on communication signal modulation recognition based on a CCLDNN," *Electronics*, vol. 13, no. 9, Art. no. 1604, 2024, doi: 10.3390/electronics13091604.
+
+[15] O. F. Abd-Elaziz, M. Abdalla, and R. A. Elsayed, "Deep learning-based automatic modulation classification using robust CNN architecture for cognitive radio networks," *Sensors*, vol. 23, no. 23, Art. no. 9467, 2023.
+
+[16] Zheng vd., "Recent advances in automatic modulation classification technology: methods, results, and prospects," 2025. *[Dergi adı ve yazar sırası doğrulanacak]*
